@@ -15,10 +15,12 @@ provider "aws" {
   region = "eu-west-3"
 }
 
-variable "github_repo" {
-  description = "Repositório autorizado a assumir os papéis (utilizador/repositório)"
+# O GitHub emite o "sub" do token com os IDs numéricos da conta e do repositório
+# (formato imutável, resiste a renomeações): utilizador@ID/repositório@ID.
+variable "github_repo_sub" {
+  description = "Repositório autorizado a assumir os papéis, no formato do sub do token OIDC"
   type        = string
-  default     = "Bframos/aws-fraud-ml"
+  default     = "Bframos@76444543/aws-fraud-ml@1479472747"
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -43,8 +45,8 @@ data "aws_iam_policy_document" "trust_ci" {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
-        "repo:${var.github_repo}:pull_request",
-        "repo:${var.github_repo}:ref:refs/heads/*",
+        "repo:${var.github_repo_sub}:pull_request",
+        "repo:${var.github_repo_sub}:ref:refs/heads/*",
       ]
     }
   }
@@ -66,7 +68,7 @@ data "aws_iam_policy_document" "trust_deploy" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = ["repo:${var.github_repo_sub}:ref:refs/heads/main"]
     }
   }
 }
