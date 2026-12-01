@@ -45,3 +45,26 @@ jobs:
         run: |
           terraform init -backend=false
           terraform validate
+  plan:
+    # Prova a ponte GitHub -> AWS: assume o papel de CI por OIDC (sem chaves) e planeia.
+    runs-on: ubuntu-latest
+    needs: [tests, terraform]
+    permissions:
+      id-token: write   # necessário para pedir o token OIDC ao GitHub
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::400640167389:role/fraud-gha-ci
+          aws-region: eu-west-3
+      - name: Quem sou eu na AWS?
+        run: aws sts get-caller-identity
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Terraform plan (só leitura)
+        working-directory: infra/bootstrap
+        run: |
+          terraform init
+          terraform plan -lock=false -input=false
