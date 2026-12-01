@@ -1,1 +1,98 @@
-# aws-fraud-ml
+# aws-fraud-ml: deteção de fraude em cartões em tempo real na AWS
+
+> **Nota:** o dataset Sparkov é **sintético** (gerado por simulação), por isso as métricas aqui reportadas não representam fraude real.
+
+Conteúdo
+- `src/preprocess.py`: cria as features a partir de `raw/sparkov/` (job de Processing).
+- `src/train.py`: treina o XGBoost (job de Training, script mode). Grava `model.json`,
+  `model_meta.json` (features e categorias) e `metrics.json` em `model.tar.gz`.
+- `src/requirements.txt`: pacotes extra para o contentor de treino.
+- `run_jobs.py`: lança os dois jobs com o SageMaker Python SDK v2.
+
+Como correr
+1. Garante que `s3://<bucket>/raw/sparkov/` tem `fraudTrain.csv` e `fraudTest.csv`.
+2. `pip install "sagemaker>=2.230,<3"`
+3. Fora do Studio: `export SAGEMAKER_ROLE_ARN=arn:aws:iam::<conta>:role/<papel>`
+4. `python run_jobs.py --bucket <bucket> --stage all`
+
+Resultados
+- Features: `s3://<bucket>/processed/phase2/{train,val,test}/data.parquet` e `report/summary.json`
+- Modelo: `s3://<bucket>/models/phase2/<nome-do-job>/output/model.tar.gz`
+
+Instâncias (as quotas por defeito em contas novas podem ser 0, vê com `aws service-quotas list-service-quotas`):
+- Processing: `--proc-instance ml.t3.xlarge` (por defeito)
+- Training: `--train-instance ml.g5.xlarge` (por defeito; o código treina em CPU, a GPU é só o que a quota permite)
+Quando tiveres quota de `ml.m5.xlarge`, usa `--train-instance ml.m5.xlarge`, que é mais barata.
+
+Nota: a divisão é por tempo (treino até 30/04/2020, validação de 01/05/2020 a 21/06/2020, teste depois).
+
+Nota: o contentor de sklearn tem o pandas 1.1.3 fixado. O `preprocess.py` instala pandas 2.x e pyarrow numa pasta isolada (/tmp/pylibs) e volta a correr-se com ela, sem alterar o ambiente do contentor (precisa de internet, ativa por defeito nos jobs).
+
+## Pipeline (SageMaker Pipelines + Model Registry)
+
+```
+Preprocess -> Train -> Evaluate -> CheckPrAuc (test PR-AUC >= MinPrAuc?) -> RegisterModel (Approved)
+```
+
+```bash
+pip install "sagemaker>=2.230,<3"
+export SAGEMAKER_ROLE_ARN=arn:aws:iam::<conta>:role/<papel-sagemaker>
+export AWS_DEFAULT_REGION=eu-west-3
+python run_pipeline.py --bucket O-TEU-BUCKET                    # executa; regista se PR-AUC >= 0.90
+python run_pipeline.py --bucket O-TEU-BUCKET --min-pr-auc 0.99  # teste: chumba na condição, nada é registado
+```
+
+- Aprovação automática: o modelo que passa o limiar fica `Approved` no grupo `fraud-detection`.
+- Os passos Preprocess e Train usam cache (7 dias): voltar a correr sem mexer nos scripts salta-os.
+- O registo guarda a imagem do XGBoost + `model.tar.gz` + `evaluation.json` como métricas.
+- Nota: o servidor de inferência do contentor XGBoost ainda não está afinado para o nosso
+  `model.json` + `model_meta.json`; isso resolve-se na Fase 5 (deploy) com um `inference.py`.
+
+## Feature Store (Fase 3)
+
+Um feature group `fraud-card-features` (chave `cc_num`, online + offline) guarda o **estado de cada cartão**:
+última transação, total e soma de montantes e as transações dos últimos 7 dias. As janelas (1h/24h/7d)
+são recalculadas na hora por `src/card_features.py`, o mesmo código que o Lambda usará na Fase 4.
+
+```bash
+pip install "sagemaker>=2.230,<3" pandas pyarrow
+python ingest_features.py --bucket O-TEU-BUCKET                       # cria o grupo e carrega 8 snapshots semanais
+python lookup_card.py --bucket O-TEU-BUCKET --cc-num <cartão> --amt 120   # simula o Lambda
+python lookup_card.py --bucket O-TEU-BUCKET --cc-num 1 --amt 50           # cartão novo
+python tests/test_card_features.py                                    # prova: online == preprocess (local)
+```
+Cartão novo: `secs_since_last=1e7`, `amt_prev_mean`=mediana global, contagens e somas a 0 (igual ao treino).
+
+## Fase 4: streaming em tempo real
+
+```
+replay_transactions.py -> Kinesis (fraud-transactions) -> Lambda (fraud-scoring)
+        Lambda: estado do cartão (Feature Store live) -> features (card_features) -> endpoint -> DynamoDB (fraud-decisions)
+```
+
+```bash
+python deploy_endpoint.py --mode serverless                  # endpoint com a última versão Approved do registo
+python init_live_group.py --bucket O-TEU-BUCKET              # grupo live, com o estado dos cartões em 24 dez (corte)
+python deploy_stream.py --bucket O-TEU-BUCKET                # Kinesis + DynamoDB + Lambda
+python replay_transactions.py --bucket O-TEU-BUCKET --limit 3000   # transações depois do corte, por ordem
+python check_skew.py --bucket O-TEU-BUCKET                   # features online vs treino, decisões, latência
+
+# no fim (o Kinesis cobra por hora; o endpoint real-time também):
+python deploy_stream.py --destroy
+python deploy_endpoint.py --destroy
+python init_live_group.py --destroy
+```
+Testes locais: `tests/test_static_features.py`, `tests/test_card_features.py`, `tests/test_lambda_local.py`.
+O corte evita que o Lambda veja o futuro: o grupo live só tem a história até ao corte, e o replay só envia o que vem depois.
+
+## Fase 5: real-time vs serverless
+
+```bash
+python deploy_endpoint.py --mode realtime --instance ml.m5.large     # fraud-endpoint-rt (cobra por hora!)
+# (deixa o serverless parado 15-20 min para medir o arranque a frio)
+python benchmark_endpoints.py --rt-price-hour <USD/h> --sls-price-gb-s <USD/GB-s>
+python deploy_endpoint.py --destroy --name fraud-endpoint-rt         # apaga só o real-time
+```
+Mede, por endpoint: 1.º pedido (arranque a frio), média/p50/p95/p99 em sequência, débito e erros com N threads, e o custo
+(serverless por 1000 pedidos e ponto de equilíbrio com o real-time, em pedidos/hora). Preços: página de preços do SageMaker,
+região Europa (Paris). Teste local: `tests/test_benchmark_local.py`.

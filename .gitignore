@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Segredos e credenciais (nunca no Git)
+.env
+kaggle.json
+*.pem
+*.tfvars
+credentials*
+
+# Dados e artefactos (vivem no S3, não no Git)
+raw/
+processed/
+feature-store/
+*.csv
+*.parquet
+*.tar.gz
+benchmark_results.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+
+# macOS / IDE
+.DS_Store
+.idea/
+.vscode/

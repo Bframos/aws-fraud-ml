@@ -1,0 +1,6 @@
+boto3
+pandas
+numpy
+pyarrow
+pytest
+sagemaker>=2.230,<3
