@@ -41,10 +41,11 @@ jobs:
       - name: Formato
         run: terraform fmt -check -recursive infra
       - name: Validar (sem backend nem credenciais)
-        working-directory: infra/bootstrap
         run: |
-          terraform init -backend=false
-          terraform validate
+          for d in infra/bootstrap infra/streaming; do
+            terraform -chdir=$d init -backend=false
+            terraform -chdir=$d validate
+          done
   plan:
     # Prova a ponte GitHub -> AWS: assume o papel de CI por OIDC (sem chaves) e planeia.
     runs-on: ubuntu-latest
