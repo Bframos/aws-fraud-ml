@@ -72,16 +72,22 @@ replay_transactions.py -> Kinesis (fraud-transactions) -> Lambda (fraud-scoring)
 
 ```bash
 python deploy_endpoint.py --mode serverless                  # endpoint com a última versão Approved do registo
-python init_live_group.py --bucket O-TEU-BUCKET              # grupo live, com o estado dos cartões em 24 dez (corte)
-python deploy_stream.py --bucket O-TEU-BUCKET                # Kinesis + DynamoDB + Lambda
+cd infra/streaming && terraform init && terraform apply      # Kinesis, DynamoDB, Lambda, IAM, DLQ e grupo live (vazio)
+cd ../..
+python init_live_group.py --bucket O-TEU-BUCKET --cutoff-ts 1602460800   # enche o grupo com o estado ao corte
 python replay_transactions.py --bucket O-TEU-BUCKET --limit 3000   # transações depois do corte, por ordem
 python check_skew.py --bucket O-TEU-BUCKET                   # features online vs treino, decisões, latência
 
+# repetir a simulação: repor o grupo vazio, voltar a carregá-lo e esvaziar a tabela de decisões
+terraform -chdir=infra/streaming apply -replace=aws_sagemaker_feature_group.live
+
 # no fim (o Kinesis cobra por hora; o endpoint real-time também):
-python deploy_stream.py --destroy
+terraform -chdir=infra/streaming destroy
 python deploy_endpoint.py --destroy
-python init_live_group.py --destroy
 ```
+A infraestrutura de streaming está descrita em `infra/streaming/main.tf` (Terraform). O grupo do Feature Store é criado
+por ele, e `init_live_group.py` só carrega o conteúdo. As falhas de processamento do Kinesis vão para a fila SQS
+`fraud-scoring-dlq` (metadados do lote: shard e sequence numbers).
 Testes locais: `tests/test_static_features.py`, `tests/test_card_features.py`, `tests/test_lambda_local.py`.
 O corte evita que o Lambda veja o futuro: o grupo live só tem a história até ao corte, e o replay só envia o que vem depois.
 

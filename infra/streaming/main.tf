@@ -37,10 +37,61 @@ variable "threshold" {
   default     = 0.5
 }
 
+variable "sagemaker_role_arn" {
+  description = "Papel de execução do SageMaker (usado pelo Feature Store)"
+  type        = string
+  default     = "arn:aws:iam::400640167389:role/service-role/AmazonSageMakerAdminIAMExecutionRole"
+}
+
 variable "amt_median" {
   description = "Mediana global do valor das transações (feature-store/config.json)"
   type        = number
   default     = 47.45
+}
+
+# ---------- Feature Store: estado vivo por cartão (só online) ----------
+# O Terraform cria o grupo vazio; o conteúdo carrega-se com init_live_group.py.
+resource "aws_sagemaker_feature_group" "live" {
+  feature_group_name             = var.feature_group
+  record_identifier_feature_name = "cc_num"
+  event_time_feature_name        = "event_time"
+  role_arn                       = var.sagemaker_role_arn
+  description                    = "Estado vivo por cartão para a simulação (só online)"
+
+  feature_definition {
+    feature_name = "cc_num"
+    feature_type = "String"
+  }
+  feature_definition {
+    feature_name = "event_time"
+    feature_type = "Fractional"
+  }
+  feature_definition {
+    feature_name = "last_ts"
+    feature_type = "Fractional"
+  }
+  feature_definition {
+    feature_name = "n_total"
+    feature_type = "Integral"
+  }
+  feature_definition {
+    feature_name = "sum_total"
+    feature_type = "Fractional"
+  }
+  feature_definition {
+    feature_name = "recent_tx"
+    feature_type = "String"
+  }
+
+  online_store_config {
+    enable_online_store = true
+  }
+}
+
+# ---------- SQS: destino das falhas do Kinesis (DLQ) ----------
+resource "aws_sqs_queue" "dlq" {
+  name                      = "fraud-scoring-dlq"
+  message_retention_seconds = 1209600
 }
 
 # ---------- DynamoDB: decisões ----------
@@ -83,11 +134,15 @@ data "aws_iam_policy_document" "lambda_perms" {
   }
   statement {
     actions   = ["sagemaker:GetRecord", "sagemaker:PutRecord"]
-    resources = ["arn:aws:sagemaker:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:feature-group/${var.feature_group}"]
+    resources = [aws_sagemaker_feature_group.live.arn]
   }
   statement {
     actions   = ["dynamodb:GetItem", "dynamodb:PutItem"]
     resources = [aws_dynamodb_table.decisions.arn]
+  }
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.dlq.arn]
   }
 }
 
@@ -155,6 +210,14 @@ resource "aws_lambda_event_source_mapping" "kinesis" {
   parallelization_factor             = 2
   maximum_retry_attempts             = 5
   function_response_types            = ["ReportBatchItemFailures"]
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.dlq.arn
+    }
+  }
+
+  depends_on = [aws_iam_role_policy.lambda_scoring]
 }
 
 output "stream_name" {
@@ -163,6 +226,10 @@ output "stream_name" {
 
 output "table_name" {
   value = aws_dynamodb_table.decisions.name
+}
+
+output "dlq_url" {
+  value = aws_sqs_queue.dlq.url
 }
 
 output "lambda_name" {
