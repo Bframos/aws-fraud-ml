@@ -102,3 +102,21 @@ python deploy_endpoint.py --destroy --name fraud-endpoint-rt         # apaga só
 Mede, por endpoint: 1.º pedido (arranque a frio), média/p50/p95/p99 em sequência, débito e erros com N threads, e o custo
 (serverless por 1000 pedidos e ponto de equilíbrio com o real-time, em pedidos/hora). Preços: página de preços do SageMaker,
 região Europa (Paris). Teste local: `tests/test_benchmark_local.py`.
+
+## Fase 6: CI/CD e canary
+
+- **CI** (`.github/workflows/ci.yml`): testes locais, `terraform fmt`/`validate` e `plan` com OIDC (papel só de leitura).
+- **Infraestrutura** (Terraform): `infra/bootstrap` (OIDC e papéis, aplicado à mão por um humano) e `infra/streaming`
+  (Kinesis, Lambda, DynamoDB, SQS, Feature Store live e alarmes; aplicado pelo workflow *Deploy streaming*).
+- **Canary** (`canary_deploy.py`): promove uma versão do Model Registry para o endpoint real-time com troca gradual de tráfego
+  (blue/green com canary do SageMaker) e rollback automático se um alarme do CloudWatch disparar (erros 5xx ou latência p95).
+
+```bash
+python deploy_endpoint.py --mode realtime --instance ml.m5.large --count 2   # frota azul (versão atual)
+python run_pipeline.py --bucket O-TEU-BUCKET                                 # regista uma versão nova no Registry
+python send_traffic.py --seconds 900 --rps 4 &                               # tráfego para os alarmes terem dados
+python canary_deploy.py --version 2                                          # promove (ou faz rollback)
+python canary_deploy.py --version 3 --simulate-latency-ms 1500               # versão "má": o alarme dispara e volta atrás
+```
+O canary só funciona em endpoints real-time (não em serverless). A falha simulada (`FAULT_DELAY_MS`) serve só para demonstrar o rollback.
+Teste local: `tests/test_canary_local.py`.

@@ -97,6 +97,7 @@ locals {
   account      = data.aws_caller_identity.current.account_id
   region       = data.aws_region.current.name
   state_bucket = "fraud-tfstate-400640167389"
+  data_bucket  = "sparkov-dt"
   lambda_role  = "arn:aws:iam::${local.account}:role/fraud-stream-lambda-role"
   sm_role      = "arn:aws:iam::${local.account}:role/service-role/AmazonSageMakerAdminIAMExecutionRole"
 }
@@ -215,6 +216,42 @@ data "aws_iam_policy_document" "deploy_streaming" {
     sid       = "CloudWatchAlarmsRead"
     actions   = ["cloudwatch:DescribeAlarms"]
     resources = ["*"]
+  }
+  statement {
+    sid = "SageMakerEndpointUpdate"
+    actions = [
+      "sagemaker:CreateModel",
+      "sagemaker:DeleteModel",
+      "sagemaker:DescribeModel",
+      "sagemaker:CreateEndpointConfig",
+      "sagemaker:DeleteEndpointConfig",
+      "sagemaker:DescribeEndpointConfig",
+      "sagemaker:UpdateEndpoint",
+      "sagemaker:DescribeEndpoint",
+      "sagemaker:InvokeEndpoint",
+      "sagemaker:AddTags",
+      "sagemaker:ListTags",
+    ]
+    resources = [
+      "arn:aws:sagemaker:${local.region}:${local.account}:model/fraud-*",
+      "arn:aws:sagemaker:${local.region}:${local.account}:endpoint-config/fraud-*",
+      "arn:aws:sagemaker:${local.region}:${local.account}:endpoint/fraud-*",
+    ]
+  }
+  statement {
+    sid       = "ModelRegistryRead"
+    actions   = ["sagemaker:DescribeModelPackage"]
+    resources = ["arn:aws:sagemaker:${local.region}:${local.account}:model-package/fraud-detection/*"]
+  }
+  statement {
+    sid       = "ModelRegistryList"
+    actions   = ["sagemaker:ListModelPackages"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "EndpointCodeUpload"
+    actions   = ["s3:PutObject", "s3:GetObject"]
+    resources = ["arn:aws:s3:::${local.data_bucket}/endpoint-code/*"]
   }
   statement {
     sid       = "TerraformStateObjects"

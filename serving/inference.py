@@ -6,6 +6,7 @@ O modelo é o model.tar.gz do Training (model.json + model_meta.json).
 """
 import json
 import os
+import time
 
 import pandas as pd
 import xgboost as xgb
@@ -27,6 +28,11 @@ def input_fn(body, content_type):
 
 
 def predict_fn(df, model):
+    # Falha simulada, só para demonstrar o rollback do canary: FAULT_DELAY_MS=1500 acrescenta 1,5 s a cada pedido.
+    # Em produção a variável não existe e isto não faz nada.
+    delay = float(os.environ.get("FAULT_DELAY_MS", "0"))
+    if delay > 0:
+        time.sleep(delay / 1000)
     meta = model["meta"]
     missing = [c for c in meta["features"] if c not in df.columns]
     if missing:
