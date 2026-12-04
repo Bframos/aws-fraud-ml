@@ -1,0 +1,51 @@
+name: Promote model
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão do Model Registry (vazio = última Approved)"
+        default: ""
+      simulate_latency_ms:
+        description: "Falha simulada em ms por pedido (0 = nenhuma)"
+        default: "0"
+      canary_wait:
+        description: "Janela de observação do canary, em segundos"
+        default: "300"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: promote-model
+    env:
+      VERSION: ${{ inputs.version }}
+      FAULT_MS: ${{ inputs.simulate_latency_ms }}
+      WAIT: ${{ inputs.canary_wait }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "sagemaker>=2.230,<3" boto3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::400640167389:role/fraud-gha-deploy
+          aws-region: eu-west-3
+      - name: Canary
+        run: |
+          ARGS="--wait $WAIT"
+          if [ -n "$VERSION" ]; then ARGS="$ARGS --version $VERSION"; fi
+          if [ "$FAULT_MS" != "0" ]; then ARGS="$ARGS --simulate-latency-ms $FAULT_MS"; fi
+          python send_traffic.py --seconds 3000 --rps 4 > traffic.log 2>&1 &
+          TRAFFIC=$!
+          set +e
+          python canary_deploy.py $ARGS
+          RC=$?
+          kill $TRAFFIC 2>/dev/null
+          echo "--- tráfego de teste ---"; tail -3 traffic.log
+          exit $RC
