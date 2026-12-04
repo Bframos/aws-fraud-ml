@@ -20,9 +20,9 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 variable "endpoint_name" {
-  description = "Endpoint SageMaker que o Lambda invoca"
+  description = "Endpoint SageMaker que o Lambda invoca (real-time, para o canary)"
   type        = string
-  default     = "fraud-endpoint"
+  default     = "fraud-endpoint-rt"
 }
 
 variable "feature_group" {
@@ -92,6 +92,36 @@ resource "aws_sagemaker_feature_group" "live" {
 resource "aws_sqs_queue" "dlq" {
   name                      = "fraud-scoring-dlq"
   message_retention_seconds = 1209600
+}
+
+# ---------- CloudWatch: alarmes que disparam o rollback do canary ----------
+# ModelLatency vem em MICROSSEGUNDOS (500000 = 500 ms).
+resource "aws_cloudwatch_metric_alarm" "endpoint_5xx" {
+  alarm_name          = "fraud-endpoint-5xx"
+  alarm_description   = "Erros 5xx do endpoint: gatilho de rollback do canary"
+  namespace           = "AWS/SageMaker"
+  metric_name         = "Invocation5XXErrors"
+  dimensions          = { EndpointName = var.endpoint_name, VariantName = "AllTraffic" }
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
+
+resource "aws_cloudwatch_metric_alarm" "endpoint_latency" {
+  alarm_name          = "fraud-endpoint-latency-p95"
+  alarm_description   = "Latência p95 do modelo acima de 500 ms: gatilho de rollback do canary"
+  namespace           = "AWS/SageMaker"
+  metric_name         = "ModelLatency"
+  dimensions          = { EndpointName = var.endpoint_name, VariantName = "AllTraffic" }
+  extended_statistic  = "p95"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 500000
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
 }
 
 # ---------- DynamoDB: decisões ----------
@@ -230,6 +260,10 @@ output "table_name" {
 
 output "dlq_url" {
   value = aws_sqs_queue.dlq.url
+}
+
+output "alarm_names" {
+  value = [aws_cloudwatch_metric_alarm.endpoint_5xx.alarm_name, aws_cloudwatch_metric_alarm.endpoint_latency.alarm_name]
 }
 
 output "lambda_name" {

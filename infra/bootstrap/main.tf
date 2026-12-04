@@ -201,6 +201,22 @@ data "aws_iam_policy_document" "deploy_streaming" {
     resources = ["arn:aws:sagemaker:${local.region}:${local.account}:feature-group/fraud-card-features-live"]
   }
   statement {
+    sid = "CloudWatchAlarmsManage"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource",
+    ]
+    resources = ["arn:aws:cloudwatch:${local.region}:${local.account}:alarm:fraud-*"]
+  }
+  statement {
+    sid       = "CloudWatchAlarmsRead"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
+  }
+  statement {
     sid       = "TerraformStateObjects"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["arn:aws:s3:::${local.state_bucket}/streaming/*"]

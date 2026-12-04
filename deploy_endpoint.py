@@ -49,6 +49,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mode", choices=["serverless", "realtime"], default="serverless")
     p.add_argument("--instance", default="ml.m5.large")
+    p.add_argument("--count", type=int, default=1, help="nº de instâncias (só realtime; usa 2 para o canary)")
     p.add_argument("--memory", type=int, default=2048, help="MB (só serverless)")
     p.add_argument("--max-concurrency", type=int, default=5, help="só serverless")
     p.add_argument("--name", default=None, help="nome do endpoint (omissão: depende do modo)")
@@ -77,7 +78,7 @@ def main():
         model.deploy(endpoint_name=name, serverless_inference_config=ServerlessInferenceConfig(
             memory_size_in_mb=a.memory, max_concurrency=a.max_concurrency))
     else:
-        model.deploy(endpoint_name=name, initial_instance_count=1, instance_type=a.instance)
+        model.deploy(endpoint_name=name, initial_instance_count=a.count, instance_type=a.instance)
     print("endpoint pronto:", name)
 
 
