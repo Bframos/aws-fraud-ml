@@ -131,6 +131,9 @@ data "aws_iam_policy_document" "deploy_streaming" {
       "lambda:DeleteEventSourceMapping",
       "lambda:GetEventSourceMapping",
       "lambda:ListEventSourceMappings",
+      "lambda:ListTags",
+      "lambda:TagResource",
+      "lambda:UntagResource",
     ]
     resources = ["*"]
   }
@@ -145,6 +148,7 @@ data "aws_iam_policy_document" "deploy_streaming" {
       "iam:TagRole",
       "iam:UntagRole",
       "iam:ListRolePolicies",
+      "iam:ListRoleTags",
       "iam:ListAttachedRolePolicies",
       "iam:ListInstanceProfilesForRole",
       "iam:PutRolePolicy",
