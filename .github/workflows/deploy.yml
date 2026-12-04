@@ -1,0 +1,43 @@
+name: Deploy streaming
+
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "O que fazer com a infraestrutura de streaming"
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-streaming
+    env:
+      ACAO: ${{ inputs.acao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::400640167389:role/fraud-gha-deploy
+          aws-region: eu-west-3
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - name: Init
+        run: terraform -chdir=infra/streaming init -input=false
+      - name: Plan
+        run: |
+          if [ "$ACAO" = "destroy" ]; then
+            terraform -chdir=infra/streaming plan -destroy -input=false -out=tfplan
+          else
+            terraform -chdir=infra/streaming plan -input=false -out=tfplan
+          fi
+      - name: Apply
+        if: env.ACAO != 'plan'
+        run: terraform -chdir=infra/streaming apply -input=false tfplan

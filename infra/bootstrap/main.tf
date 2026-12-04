@@ -88,8 +88,137 @@ resource "aws_iam_role" "deploy" {
   assume_role_policy = data.aws_iam_policy_document.trust_deploy.json
 }
 
-# As permissões do papel de deploy ficam vazias de propósito.
-# Acrescentam-se nas fases seguintes, apenas com o que o Terraform precisar.
+# As permissões do papel de deploy são mínimas e limitadas aos recursos fraud-* do streaming.
+
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+locals {
+  account      = data.aws_caller_identity.current.account_id
+  region       = data.aws_region.current.name
+  state_bucket = "fraud-tfstate-400640167389"
+  lambda_role  = "arn:aws:iam::${local.account}:role/fraud-stream-lambda-role"
+  sm_role      = "arn:aws:iam::${local.account}:role/service-role/AmazonSageMakerAdminIAMExecutionRole"
+}
+
+# Permissões mínimas do deploy do streaming (infra/streaming): só os recursos fraud-*.
+data "aws_iam_policy_document" "deploy_streaming" {
+  statement {
+    sid       = "DynamoDecisions"
+    actions   = ["dynamodb:*"]
+    resources = ["arn:aws:dynamodb:${local.region}:${local.account}:table/fraud-decisions"]
+  }
+  statement {
+    sid       = "KinesisStream"
+    actions   = ["kinesis:*"]
+    resources = ["arn:aws:kinesis:${local.region}:${local.account}:stream/fraud-transactions"]
+  }
+  statement {
+    sid       = "SqsDlq"
+    actions   = ["sqs:*"]
+    resources = ["arn:aws:sqs:${local.region}:${local.account}:fraud-scoring-dlq"]
+  }
+  statement {
+    sid       = "LambdaFunction"
+    actions   = ["lambda:*"]
+    resources = ["arn:aws:lambda:${local.region}:${local.account}:function:fraud-scoring", "arn:aws:lambda:${local.region}:${local.account}:function:fraud-scoring:*"]
+  }
+  statement {
+    sid = "LambdaEventSourceMapping"
+    actions = [
+      "lambda:CreateEventSourceMapping",
+      "lambda:UpdateEventSourceMapping",
+      "lambda:DeleteEventSourceMapping",
+      "lambda:GetEventSourceMapping",
+      "lambda:ListEventSourceMappings",
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid = "LambdaRoleManage"
+    actions = [
+      "iam:CreateRole",
+      "iam:DeleteRole",
+      "iam:GetRole",
+      "iam:UpdateRole",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:TagRole",
+      "iam:UntagRole",
+      "iam:ListRolePolicies",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListInstanceProfilesForRole",
+      "iam:PutRolePolicy",
+      "iam:GetRolePolicy",
+      "iam:DeleteRolePolicy",
+    ]
+    resources = [local.lambda_role]
+  }
+  statement {
+    sid       = "LambdaRoleAttachOnlyKinesisPolicy"
+    actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+    resources = [local.lambda_role]
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values   = ["arn:aws:iam::aws:policy/service-role/AWSLambdaKinesisExecutionRole"]
+    }
+  }
+  statement {
+    sid       = "PassLambdaRoleToLambda"
+    actions   = ["iam:PassRole"]
+    resources = [local.lambda_role]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "PassSageMakerRoleToSageMaker"
+    actions   = ["iam:PassRole"]
+    resources = [local.sm_role]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["sagemaker.amazonaws.com"]
+    }
+  }
+  statement {
+    sid = "FeatureGroupLive"
+    actions = [
+      "sagemaker:CreateFeatureGroup",
+      "sagemaker:DeleteFeatureGroup",
+      "sagemaker:DescribeFeatureGroup",
+      "sagemaker:UpdateFeatureGroup",
+      "sagemaker:AddTags",
+      "sagemaker:DeleteTags",
+      "sagemaker:ListTags",
+    ]
+    resources = ["arn:aws:sagemaker:${local.region}:${local.account}:feature-group/fraud-card-features-live"]
+  }
+  statement {
+    sid       = "TerraformStateObjects"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:aws:s3:::${local.state_bucket}/streaming/*"]
+  }
+  statement {
+    sid       = "TerraformStateList"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${local.state_bucket}"]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["streaming/*"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_streaming" {
+  name   = "deploy-streaming"
+  role   = aws_iam_role.deploy.id
+  policy = data.aws_iam_policy_document.deploy_streaming.json
+}
+
 
 output "ci_role_arn" {
   value = aws_iam_role.ci.arn
