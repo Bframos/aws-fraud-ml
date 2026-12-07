@@ -134,7 +134,8 @@ def main():
     if d["EndpointStatus"] != "InService":
         raise SystemExit(f"o endpoint está em {d['EndpointStatus']}; espera por InService")
     old_cfg = d["EndpointConfigName"]
-    old_var = sm.describe_endpoint_config(EndpointConfigName=old_cfg)["ProductionVariants"][0]
+    old_cfg_desc = sm.describe_endpoint_config(EndpointConfigName=old_cfg)
+    old_var = old_cfg_desc["ProductionVariants"][0]
     old_model = old_var["ModelName"]
     if old_var["VariantName"] != VARIANT:
         raise SystemExit(f"a variante atual chama-se {old_var['VariantName']}; tem de ser {VARIANT}")
@@ -167,9 +168,12 @@ def main():
         boto3.client("sts").get_caller_identity()["Account"]
     env = {"FAULT_DELAY_MS": str(a.simulate_latency_ms)} if a.simulate_latency_ms else {}
     create_model(sess, new_model, role, model_data, old_var["InstanceType"], a.bucket, env)
+    cfg_kwargs = {}
+    if old_cfg_desc.get("DataCaptureConfig"):  # mantém a captura de dados (Fase 7) na versão nova
+        cfg_kwargs["DataCaptureConfig"] = old_cfg_desc["DataCaptureConfig"]
     sm.create_endpoint_config(EndpointConfigName=new_cfg, ProductionVariants=[{
         "VariantName": VARIANT, "ModelName": new_model, "InstanceType": old_var["InstanceType"],
-        "InitialInstanceCount": old_var["InitialInstanceCount"], "InitialVariantWeight": 1.0}])
+        "InitialInstanceCount": old_var["InitialInstanceCount"], "InitialVariantWeight": 1.0}], **cfg_kwargs)
     sm.update_endpoint(EndpointName=a.endpoint, EndpointConfigName=new_cfg, DeploymentConfig=cfg_deploy)
     print("update_endpoint lançado; a acompanhar (o tráfego tem de passar pelo endpoint durante a observação)...")
 

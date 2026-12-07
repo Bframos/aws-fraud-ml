@@ -4,3 +4,4 @@ numpy
 pyarrow
 pytest
 sagemaker>=2.230,<3
+scikit-learn

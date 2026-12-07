@@ -2,6 +2,7 @@
 
     python deploy_endpoint.py --mode serverless          # paga só quando é invocado (recomendado para testar)
     python deploy_endpoint.py --mode realtime --instance ml.m5.large   # paga por hora enquanto existir
+    python deploy_endpoint.py --mode realtime --capture  # + guarda pedidos/respostas no S3 (monitorização, Fase 7)
     python deploy_endpoint.py --destroy                  # apaga TODOS os endpoints do projeto (serverless e real-time)
     python deploy_endpoint.py --destroy --name fraud-endpoint-rt   # só um
 
@@ -53,6 +54,9 @@ def main():
     p.add_argument("--memory", type=int, default=2048, help="MB (só serverless)")
     p.add_argument("--max-concurrency", type=int, default=5, help="só serverless")
     p.add_argument("--name", default=None, help="nome do endpoint (omissão: depende do modo)")
+    p.add_argument("--capture", action="store_true",
+                   help="guarda no S3 100%% dos pedidos e respostas (Fase 7: monitorização)")
+    p.add_argument("--bucket", default="sparkov-dt", help="onde guardar a captura (com --capture)")
     p.add_argument("--destroy", action="store_true")
     a = p.parse_args()
 
@@ -74,11 +78,18 @@ def main():
     model = XGBoostModel(model_data=model_data, role=get_role(), framework_version="1.7-1",
                          entry_point="inference.py", source_dir=os.path.join(HERE, "serving"),
                          sagemaker_session=sess)
+    capture = None
+    if a.capture:
+        from sagemaker.model_monitor import DataCaptureConfig
+        capture = DataCaptureConfig(enable_capture=True, sampling_percentage=100,
+                                    destination_s3_uri=f"s3://{a.bucket}/monitoring/capture/{name}")
+        print("captura de dados ligada ->", capture.destination_s3_uri)
     if a.mode == "serverless":
         model.deploy(endpoint_name=name, serverless_inference_config=ServerlessInferenceConfig(
-            memory_size_in_mb=a.memory, max_concurrency=a.max_concurrency))
+            memory_size_in_mb=a.memory, max_concurrency=a.max_concurrency), data_capture_config=capture)
     else:
-        model.deploy(endpoint_name=name, initial_instance_count=a.count, instance_type=a.instance)
+        model.deploy(endpoint_name=name, initial_instance_count=a.count, instance_type=a.instance,
+                     data_capture_config=capture)
     print("endpoint pronto:", name)
 
 

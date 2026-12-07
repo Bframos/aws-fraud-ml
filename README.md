@@ -120,3 +120,34 @@ python canary_deploy.py --version 3 --simulate-latency-ms 1500               # v
 ```
 O canary só funciona em endpoints real-time (não em serverless). A falha simulada (`FAULT_DELAY_MS`) serve só para demonstrar o rollback.
 Teste local: `tests/test_canary_local.py`.
+
+## Fase 7: monitorização, deriva e retreino
+
+Código em `monitoring/`. Teste local: `tests/test_monitoring_local.py`.
+
+| Peça | Script | Precisa de endpoint? |
+|---|---|---|
+| Baseline (decis/categorias + Model Monitor `suggest_baseline`) | `make_baseline.py` | não |
+| Viés nos dados (SageMaker Clarify, pre-training, facet `gender`) | `clarify_bias.py` | não |
+| Importância das features (SHAP) e limiar de decisão por custo | `offline_analysis.py` | não |
+| Captura de pedidos/respostas no S3 | `deploy_endpoint.py --capture` | sim |
+| Tráfego real do conjunto de validação (normal ou com deriva simulada) | `replay_val.py` | sim |
+| Deriva de dados (PSI) -> métricas CloudWatch | `drift_check.py` | sim (lê a captura) |
+| Qualidade em produção (recall/precision com rótulos tardios) | `model_quality.py` | sim (lê a captura) |
+| Monitorização agendada do SageMaker Model Monitor (data quality) | `create_schedule.py` | sim |
+| Alarme de deriva -> EventBridge -> Pipeline de retreino | `infra/monitoring` (Terraform) | não |
+
+```bash
+python monitoring/make_baseline.py
+python monitoring/clarify_bias.py
+python monitoring/offline_analysis.py --fp-cost 5
+python deploy_endpoint.py --mode realtime --count 1 --capture
+python monitoring/create_schedule.py --endpoint fraud-endpoint-rt
+python monitoring/replay_val.py --n 2000 --mode normal
+python monitoring/drift_check.py --minutes 30               # PSI baixo
+python monitoring/replay_val.py --n 2000 --mode drift
+python monitoring/drift_check.py --minutes 5                # PSI alto -> alarme -> retreino
+python monitoring/model_quality.py
+```
+A deriva é SIMULADA (valores 3x, distâncias 4x, tudo de madrugada): o Sparkov é sintético e não deriva sozinho.
+O alarme só arranca o retreino; promover o modelo novo continua a ser decisão do canary/aprovação.
