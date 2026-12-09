@@ -8,6 +8,7 @@ sys.path.insert(0, ROOT)
 import drift as d
 import preprocessor
 import replay_val
+import bias
 
 rng = np.random.default_rng(0)
 N = 20000
@@ -68,4 +69,12 @@ row = pd.Series({"amt": 3.0, "hour": 4.0, "category": "gas", "city_pop": 500.0})
 inst = replay_val.to_instance(row, ["amt", "hour", "category", "city_pop"])
 assert inst == {"amt": 3.0, "hour": 4, "category": "gas", "city_pop": 500} and isinstance(inst["hour"], int)
 json.dumps(inst)
+# 6) métricas de viés (fórmulas do Clarify)
+b = pd.DataFrame({"y": [1] * 10 + [0] * 90 + [1] * 5 + [0] * 195, "d": [True] * 100 + [False] * 200})
+m = bias.pre_training_bias(b, "y", b["d"])
+assert m["n_d"] == 100 and m["n_a"] == 200 and abs(m["CI"] - (200 - 100) / 300) < 1e-12
+assert abs(m["fraud_rate_d"] - 0.10) < 1e-12 and abs(m["fraud_rate_a"] - 0.025) < 1e-12
+assert abs(m["DPL"] - (0.025 - 0.10)) < 1e-12 and abs(m["DI"] - 4.0) < 1e-12 and m["KL"] > 0 and m["JS"] > 0
+same = bias.pre_training_bias(b.assign(y=[1, 0] * 150), "y", b["d"])
+assert abs(same["DPL"]) < 1e-12 and abs(same["JS"]) < 1e-12 and abs(same["DI"] - 1) < 1e-12
 print("OK: monitorização")

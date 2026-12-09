@@ -128,7 +128,7 @@ Código em `monitoring/`. Teste local: `tests/test_monitoring_local.py`.
 | Peça | Script | Precisa de endpoint? |
 |---|---|---|
 | Baseline (decis/categorias + Model Monitor `suggest_baseline`) | `make_baseline.py` | não |
-| Viés nos dados (SageMaker Clarify, pre-training, facet `gender`) | `clarify_bias.py` | não |
+| Viés nos dados (métricas do Clarify calculadas à mão: CI, DPL, DI, KL, JS; facets `gender` e `age`) | `bias_check.py` | não |
 | Importância das features (SHAP) e limiar de decisão por custo | `offline_analysis.py` | não |
 | Captura de pedidos/respostas no S3 | `deploy_endpoint.py --capture` | sim |
 | Tráfego real do conjunto de validação (normal ou com deriva simulada) | `replay_val.py` | sim |
@@ -139,7 +139,7 @@ Código em `monitoring/`. Teste local: `tests/test_monitoring_local.py`.
 
 ```bash
 python monitoring/make_baseline.py
-python monitoring/clarify_bias.py
+python monitoring/bias_check.py
 python monitoring/offline_analysis.py --fp-cost 5
 python deploy_endpoint.py --mode realtime --count 1 --capture
 python monitoring/create_schedule.py --endpoint fraud-endpoint-rt
