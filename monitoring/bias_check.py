@@ -27,8 +27,11 @@ def main():
               f"resto: {m['n_a']} linhas, fraude {m['fraud_rate_a']:.4%}")
         print(f"  CI={m['CI']:+.3f}  DPL={m['DPL']:+.5f}  DI={m['DI']:.2f}  KL={m['KL']:.5f}  JS={m['JS']:.5f}\n")
     put_json(BUCKET, f"{MON}/bias_report.json", out)
-    with open(os.path.join(ROOT, "monitoring", "bias_report.json"), "w") as f:
-        json.dump(out, f, indent=2)
+    try:  # cópia local é opcional (a CloudShell tem só 1 GB); a oficial está no S3
+        with open(os.path.join(ROOT, "monitoring", "bias_report.json"), "w") as f:
+            json.dump(out, f, indent=2)
+    except OSError as e:
+        print("(sem espaço para a cópia local:", e, ")")
     print("relatório -> monitoring/bias_report.json e s3")
 
 

@@ -94,8 +94,11 @@ def main():
     out = {"model_version": version, "fp_cost": a.fp_cost, "best_threshold": t_best,
            "shap_top": {k: float(v) for k, v in imp.head(15).items()}, "test": rows}
     put_json(BUCKET, f"{MON}/offline_report.json", out)
-    with open(os.path.join(ROOT, "monitoring", "offline_report.json"), "w") as f:
-        json.dump(out, f, indent=2)
+    try:  # cópia local é opcional (a CloudShell tem só 1 GB); a oficial está no S3
+        with open(os.path.join(ROOT, "monitoring", "offline_report.json"), "w") as f:
+            json.dump(out, f, indent=2)
+    except OSError as e:
+        print("(sem espaço para a cópia local:", e, ")")
     print("\nrelatório -> monitoring/offline_report.json e s3")
 
 
