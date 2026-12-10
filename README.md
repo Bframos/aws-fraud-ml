@@ -135,6 +135,7 @@ Código em `monitoring/`. Teste local: `tests/test_monitoring_local.py`.
 | Deriva de dados (PSI) -> métricas CloudWatch | `drift_check.py` | sim (lê a captura) |
 | Qualidade em produção (recall/precision com rótulos tardios) | `model_quality.py` | sim (lê a captura) |
 | Monitorização agendada do SageMaker Model Monitor (data quality) | `create_schedule.py` | sim |
+| Verificação automática: Lambda `fraud-monitor` (deriva de hora a hora, qualidade por dia; mínimo de pedidos) | `lambda_monitor.py` + `infra/monitoring` | corre sempre; só publica se houver dados |
 | Alarme de deriva -> EventBridge -> Pipeline de retreino | `infra/monitoring` (Terraform) | não |
 
 ```bash
@@ -149,5 +150,7 @@ python monitoring/replay_val.py --n 2000 --mode drift
 python monitoring/drift_check.py --minutes 5                # PSI alto -> alarme -> retreino
 python monitoring/model_quality.py
 ```
+Os scripts `drift_check.py` e `model_quality.py` servem para forçar uma verificação imediata; a Lambda faz o mesmo sozinha
+(Python puro, porque a Lambda não traz pandas; o teste `tests/test_lambda_monitor_local.py` garante os mesmos valores).
 A deriva é SIMULADA (valores 3x, distâncias 4x, tudo de madrugada): o Sparkov é sintético e não deriva sozinho.
 O alarme só arranca o retreino; promover o modelo novo continua a ser decisão do canary/aprovação.
