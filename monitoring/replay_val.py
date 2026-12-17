@@ -52,13 +52,14 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args()
 
-    rng = np.random.default_rng(a.seed)
+    seed = a.seed + (1 if a.mode == "drift" else 0)  # transações diferentes em cada modo (inference_id únicos)
+    rng = np.random.default_rng(seed)
     val = read_parquet_prefix(BUCKET, f"{FEATURES_PREFIX}/val/")
     feats = feature_names(val)
     # garante algumas fraudes na amostra (senão a qualidade não é mensurável): ~1% de fraudes (a taxa real é 0,5%), o resto aleatório
     fr, ok = val[val.is_fraud == 1], val[val.is_fraud == 0]
     n_fr = min(len(fr), max(15, a.n // 100))
-    sample = np.concatenate([fr.sample(n_fr, random_state=a.seed).index, ok.sample(a.n - n_fr, random_state=a.seed).index])
+    sample = np.concatenate([fr.sample(n_fr, random_state=seed).index, ok.sample(a.n - n_fr, random_state=seed).index])
     rng.shuffle(sample)
     df = val.loc[sample].reset_index(drop=True)
     if a.mode == "drift":

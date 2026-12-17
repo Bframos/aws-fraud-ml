@@ -1,5 +1,8 @@
 """Cria (ou apaga) a monitorização agendada do endpoint com o SageMaker Model Monitor (data quality).
 
+NOTA: o Model Monitor está em "maintenance mode" para clientes novos; em contas novas o CreateDataQualityJobDefinition
+é recusado (testado em dezembro de 2026). Nesse caso a deteção de deriva fica a cargo de lambda_monitor.py.
+
 De hora a hora, um job compara os pedidos capturados com o baseline (constraints.json) e escreve um relatório de
 violações em s3://BUCKET/monitoring/reports/. As métricas por feature vão para o CloudWatch.
 
